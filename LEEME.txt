@@ -1,0 +1,83 @@
+LOBO-Q v1.0 · Asistente local de análisis documental de calidad
+Uso personal exclusivo de Brando de Jesús Villalobos Villalobos · Licencia LQ-BJVV-4B2C83E9
+=====================================================================================
+
+QUÉ ES
+LOBO-Q es una aplicación web instalable (PWA). Funciona sin conexión en iPhone, Android,
+Windows, macOS y Linux desde el navegador. Todo se procesa en tu dispositivo: no envía tus
+preguntas ni tus documentos a ningún servidor.
+
+CONTENIDO DE LA CARPETA
+  index.html, app.js, kb.js ........ la aplicación y su base de conocimiento inicial
+  manifest.webmanifest, sw.js ...... instalación en pantalla de inicio y modo sin conexión
+  icon-*.png ....................... íconos del lobo
+  lib/ ............................. lectores de PDF y Word, OCR (español e inglés) y motor neuronal
+  lib/LICENCIAS_TERCEROS.txt ....... licencias de las librerías de código abierto incluidas
+
+1. PONERLA EN LÍNEA UNA SOLA VEZ (gratis, 10 minutos)
+   El navegador del teléfono exige una dirección https para instalar la app y usar el cifrado.
+   Opción recomendada: GitHub Pages
+     a) Crea una cuenta en github.com y un repositorio PRIVADO o público llamado "lobo-q".
+        (GitHub Pages en repositorio privado requiere plan de pago; si usas uno público,
+        tus datos siguen protegidos porque se guardan cifrados solo en tu teléfono.)
+     b) Sube TODO el contenido de esta carpeta (incluida la carpeta lib) a la raíz del repositorio.
+     c) Settings → Pages → Source: "Deploy from a branch" → rama main, carpeta /(root) → Save.
+     d) En 1–2 minutos tendrás una dirección como https://TU_USUARIO.github.io/lobo-q/
+   Alternativas equivalentes: Netlify Drop (arrastrar la carpeta en app.netlify.com/drop)
+   o Cloudflare Pages.
+
+2. INSTALAR EN EL TELÉFONO
+   iPhone/iPad (Safari): abre la dirección → botón Compartir → "Agregar a pantalla de inicio".
+   Android (Chrome): abre la dirección → menú ⋮ → "Instalar aplicación".
+   Ábrela una vez con internet; a partir de ahí funciona sin conexión.
+   La primera vez crea un PIN de 6 a 12 dígitos. Tu entrenamiento queda cifrado con él.
+   IMPORTANTE: si olvidas el PIN, los datos no se pueden recuperar; por eso es clave el respaldo (punto 5).
+
+3. CÓMO SE USA
+   Chat ........ preguntas sobre ISO 9001:2026, ISO 19011, ISO 9004, cláusulas, cambios,
+                 listas de verificación ("checklist de auditoría 8.5.2") y redacción de no
+                 conformidades ("redacta una no conformidad: ..."). Español o inglés.
+   📎 .......... analiza un PDF, Word (.docx), TXT o FOTO de un documento: estructura,
+                 cláusulas relacionadas, términos ambiguos y matriz de hallazgos exportable.
+                 El documento analizado NO se guarda ni se aprende.
+   Entrenar .... única vía para que aprenda: notas, preguntas-respuestas o documentos
+                 completos (PDF/Word/foto; los PDF escaneados se leen con OCR en el teléfono).
+                 Puedes activar/desactivar o borrar lo aprendido. El chat nunca modifica esta base.
+   Biblioteca .. fichas base parafraseadas (no reproducen el texto oficial de las normas).
+   Ajustes ..... idioma, motor, respaldo, PIN, bloqueo automático.
+
+   Tus PDF de ISO: impórtalos desde Entrenar → Documento. El de ISO 9001:2026 es escaneado,
+   así que LOBO-Q te ofrecerá OCR (48 páginas: puede tardar 10–25 min en el teléfono;
+   conviene hacerlo conectado a la corriente o hacerlo en la computadora y pasar el respaldo).
+
+4. MOTOR NEURONAL (OPCIONAL, EXPERIMENTAL)
+   Ajustes → Motor de respuesta → "Descargar / cargar modelo". Descarga una vez un modelo
+   de lenguaje (≈400 MB o ≈1 GB) que corre dentro del teléfono con WebGPU y redacta con más
+   naturalidad usando tu base como contexto. Requiere un teléfono reciente (iOS 26 o Chrome
+   Android actual) y Wi-Fi la primera vez. Si no está disponible, el motor local sigue
+   funcionando igual.
+
+5. RESPALDO Y MIGRACIÓN A OTRO EQUIPO O SISTEMA OPERATIVO
+   Ajustes → Exportar respaldo → se genera "LOBO-Q_respaldo_AAAA-MM-DD.lobo" (cifrado con tu PIN).
+   Guárdalo en iCloud Drive, Google Drive o envíatelo por correo. LOBO-Q te recuerda
+   respaldar cada 7 días.
+   En el equipo nuevo (cualquier sistema): abre tu dirección https → en la primera pantalla
+   toca "Restaurar desde respaldo .lobo" → elige el archivo → escribe el PIN de ese respaldo.
+   Si el teléfono se pierde: tus datos en él siguen cifrados; instala en el nuevo y restaura.
+   Conserva también una copia de esta carpeta (o del zip) por si tu hosting deja de existir.
+
+6. PROTECCIÓN CONTRA COPIA
+   - Marca de agua permanente con tu nombre y número de licencia en pantalla, en informes
+     exportados y en el texto copiado.
+   - Firma de integridad: si se altera el nombre del propietario en el código, la app se bloquea.
+   - Todo tu entrenamiento y los respaldos están cifrados (AES-256-GCM, PBKDF2 250 000
+     iteraciones) y ligados a tu licencia: un respaldo copiado no sirve sin tu PIN ni en
+     otra licencia.
+   Nota honesta: ninguna protección dentro de una app web impide al 100 % que un programador
+   decidido copie el código; estas medidas identifican la autoría, disuaden y protegen tus datos.
+
+7. LÍMITES
+   - La base inicial resume y parafrasea normas; no sustituye la copia controlada oficial.
+   - El análisis documental es automatizado: sus hallazgos son potenciales y deben
+     confirmarse con evidencia y juicio del auditor.
+   - Solo conversa en español e inglés.
