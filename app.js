@@ -5,7 +5,7 @@
 "use strict";
 
 /* ═════════════ Identidad, licencia e integridad ═════════════ */
-const APP = { name: "LOBO-Q", ver: "1.0.0", fmt: 1 };
+const APP = { name: "LOBO-Q", ver: "1.1.0", fmt: 1 };
 const OWNER = "Brando de Jesús Villalobos Villalobos";
 const OWNER_SIG = "4b2c83e9fdbe9dfda2ca5f923fd8b04ea8f946a1da69709221c1e3cdbcece1cd";
 const LIC = "LQ-BJVV-" + OWNER_SIG.slice(0, 8).toUpperCase();
@@ -93,13 +93,13 @@ const S = {
   key: null, meta: null,
   user: null,            // {items:[], settings:{}, lastBackup, created}
   index: null,
-  session: { lastQuery: "", lastLang: "es", lastResults: [], lastAnswer: null, history: [] },
+  session: { lastQuery: "", lastLang: "es", lastResults: [], lastAnswer: null, history: [], topic: null, suggest: [] },
   llm: null, llmLoading: false,
   lockTimer: null
 };
 const defaultUser = () => ({
   items: [], created: Date.now(), lastBackup: 0,
-  settings: { lang: "auto", engine: "local", autolock: 5, model: Object.keys(MODELS)[0], baseOn: { "ISO 9001:2026": true, "ISO 19011:2018": true, "ISO 9004:2018": true, "ISO 9000:2015": true, "Práctica de auditoría": true, "Práctica documental": true, "Aplicación papelera": true } }
+  settings: { lang: "auto", engine: "local", autolock: 5, style: "normal", suggest: true, model: Object.keys(MODELS)[0], baseOn: { "ISO 9001:2026": true, "ISO 19011:2018": true, "ISO 9004:2018": true, "ISO 9000:2015": true, "Práctica de auditoría": true, "Práctica documental": true, "Aplicación papelera": true } }
 });
 async function saveVault() {
   if (!S.key) return;
@@ -207,7 +207,7 @@ function docTokens(d) {
   const add = (txt, w = 1) => { const tk = tokens(txt || ""); for (let i = 0; i < w; i++) t.push(...tk); };
   add(d.t, 3); add(d.te, 2); add(d.k, 2); add(d.n, 1);
   if (d.c) { const p = String(d.c).split("."); for (let i = 0; i < 3; i++) t.push("§" + d.c); while (p.length > 1) { p.pop(); t.push("§" + p.join(".")); } }
-  add(d.es); add(d.en); add(d.ev); add(d.q); add(d.qq, 3); add(d.a);
+  add(d.es); add(d.en); add(d.ev); add(d.q); add(d.qq, 3); add(d.qv, 2); add(d.a);
   return t;
 }
 function buildIndex() {
@@ -220,11 +220,30 @@ function buildIndex() {
     return { d, tf, len: tk.length, tt: new Set(tokens((d.t || "") + " " + (d.te || "") + " " + (d.qq || ""))) };
   });
   S.index = { rows, df, N: rows.length, avg: total / Math.max(1, rows.length) };
+  fixCache.clear();
 }
+function lev1(a, b) {
+  if (a === b) return true;
+  const la = a.length, lb = b.length;
+  if (la === lb) { const d = []; for (let i = 0; i < la; i++) if (a[i] !== b[i]) { d.push(i); if (d.length > 2) return false; } return d.length === 1 || (d.length === 2 && d[1] === d[0] + 1 && a[d[0]] === b[d[1]] && a[d[1]] === b[d[0]]); }
+  if (Math.abs(la - lb) !== 1) return false;
+  const [x, y] = la < lb ? [a, b] : [b, a]; let i = 0, j = 0, skip = false;
+  while (i < x.length && j < y.length) { if (x[i] === y[j]) { i++; j++; } else { if (skip) return false; skip = true; j++; } }
+  return true;
+}
+const fixCache = new Map();
+function fixTok(w, df) {
+  if (df.has(w) || w.startsWith("§") || /^\d/.test(w) || w.length < 4) return w;
+  if (fixCache.has(w)) return fixCache.get(w);
+  let best = w, bestDf = 0;
+  for (const [v, f] of df) { if (v[0] !== w[0] || Math.abs(v.length - w.length) > 1 || v.startsWith("§")) continue; if (f > bestDf && lev1(w, v)) { best = v; bestDf = f; } }
+  fixCache.set(w, best); return best;
+}
+function qTokens(q) { if (!S.index) buildIndex(); return tokens(q).map(w => fixTok(w, S.index.df)); }
 function search(query, k = 6) {
   if (!S.index) buildIndex();
   const { rows, df, N, avg } = S.index;
-  const qt = tokens(query, { expandClause: false });
+  const qt = tokens(query, { expandClause: false }).map(w => fixTok(w, df));
   const qset = [...new Set(qt)];
   const qClauses = clausesIn(query);
   const qn = norm(query);
@@ -283,22 +302,40 @@ const L10N = {
   en: { ev: "Typical evidence", q: "Audit question", rel: "Related", src: "Sources", base: "LOBO-Q base", mine: "my training", none: "I couldn't find that in my knowledge base. You can teach me in the **Train** tab (note, Q&A or document).", trained: "Trained answer" }
 };
 const ONLY_ES_EN = "Solo puedo conversar en **español** o **inglés**. / I can only chat in **Spanish** or **English**.";
+const OPEN = { es: ["Claro.", "Va, te explico.", "Aquí lo tienes.", "Con gusto."], en: ["Sure.", "Here you go.", "Of course.", "Happy to explain."] };
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const nwords = n => n.split(/\s+/).filter(Boolean).length;
 function intentOf(q) {
-  const n = norm(q).trim();
-  if (/^(hola|buen(os|as)( dias| tardes| noches)?|que tal|hi|hello|hey|good (morning|afternoon|evening))\b[\s!.,?]*$/.test(n) || (/^(hola|hi|hello|hey)\b/.test(n) && n.split(/\s+/).length <= 3)) return "greet";
-  if (/^(gracias|muchas gracias|thanks|thank you|thx)\b/.test(n)) return "thanks";
-  if (/(que puedes hacer|como funcionas|ayuda\b|what can you do|^help\b|how do you work)/.test(n)) return "help";
-  if (/(quien eres|who are you|tu nombre|your name)/.test(n)) return "about";
-  if (/(en ingles|in english|translate.*english|traduce.*ingles)/.test(n) && n.split(/\s+/).length <= 6) return "toEN";
-  if (/(en espanol|in spanish|traduce.*espanol)/.test(n) && n.split(/\s+/).length <= 6) return "toES";
+  const n = norm(q).replace(/[¿?¡!.,;:]+/g, " ").replace(/\s+/g, " ").trim();
+  if (/(como estas|como te va|que tal estas|como andas|how are you|how is it going|hows it going)/.test(n)) return "howareyou";
+  if (/^(hola|buen(os|as)( dias| tardes| noches)?|buenas|que tal|hi|hello|hey|good (morning|afternoon|evening))$/.test(n) || (/^(hola|hi|hello|hey|buenas)\b/.test(n) && nwords(n) <= 3)) return "greet";
+  if (/^(gracias|muchas gracias|mil gracias|thanks|thank you|thx)\b/.test(n)) return "thanks";
+  if (/^(adios|hasta luego|hasta manana|nos vemos|bye|goodbye|see you)\b/.test(n)) return "bye";
+  if (/(quien te (creo|hizo|programo|diseno|desarrollo)|who (made|created|built|designed) you)/.test(n)) return "creator";
+  if (/(aprendes|puedes aprender|como te enseno|como aprendes|como te entreno|recuerdas lo que|do you learn|can you learn|how do i (teach|train) you)/.test(n)) return "learn";
+  if (/(que puedes hacer|como funcionas|^ayuda\b|ayudame a usarte|what can you do|^help\b|how do you work)/.test(n)) return "help";
+  if (/(quien eres|who are you|tu nombre|como te llamas|your name)/.test(n)) return "about";
+  if (/(en ingles|in english|translate.*english|traduce.*ingles)/.test(n) && nwords(n) <= 6) return "toEN";
+  if (/(en espanol|in spanish|traduce.*espanol)/.test(n) && nwords(n) <= 6) return "toES";
   if (/^(y )?(mas|more|ampl|detall|profundiza|go deeper|tell me more|continua|sigue)\b/.test(n)) return "more";
-  if (/(check ?list|lista de verificacion|preguntas de auditoria|preguntas para auditar|audit questions|questions to audit|que preguntar)/.test(n)) return "checklist";
+  if (/(check ?list|lista de verificacion|preguntas de auditoria|preguntas para auditar|audit questions|questions to audit)/.test(n)) return "checklist";
   if (/(redact|escrib|elabora|write|draft|formula).{0,40}(no ?conformidad|hallazgo|nonconformit|finding|\bnc\b)/.test(n)) return "ncwrite";
-  if (/(diferencia|diferencias|compara|comparar|comparacion|\bvs\.?\b|versus|difference|compare|que cambio|que cambia|cambios? (de|en|entre)|what changed|changes in)/.test(n)) return "compare";
-  if (/(analiza|analizar|analyze|analyse|revisa (este|mi) documento|review (this|my) document)/.test(n) && n.split(/\s+/).length < 8) return "analyzeHint";
+  if (/(diferencia|diferencias|compara|comparar|comparacion|\bvs\b|versus|difference|compare|que cambio|que cambia|cambios? (de|en|entre)|what changed|changes in)/.test(n)) return "compare";
+  if (/(analiza|analizar|analyze|analyse|revisa (este|mi) documento|review (this|my) document)/.test(n) && nwords(n) < 8) return "analyzeHint";
   if (/^(que es|que son|que significa|define|definicion|what is|what are|what does|meaning of)\b/.test(n)) return "define";
   return "general";
 }
+function followKind(n) {
+  if (/(que evidencia|evidencias?\b|evidence|que registros|what records)/.test(n)) return "ev";
+  if (/(como (lo |la |se )?audit|como (lo |la )?reviso|que (le )?pregunto|how (do i|to|would i|should i) audit)/.test(n)) return "audit";
+  if (/(ejemplo|example|caso practico|for instance)/.test(n)) return "example";
+  if (/(sencill|simple|facil|pocas palabras|resum|breve|simply|summar|in short|eli5)/.test(n)) return "simple";
+  if (/(en (la|mi) planta|papeler|en papel|bobina|ceypabasa|paper mill|in (a|my) mill)/.test(n)) return "plant";
+  if (/(con que se relaciona|relacion con|se relaciona|conecta con|vincul|related to|relates|linked)/.test(n)) return "related";
+  return null;
+}
+const ANAPH = /\b(eso|esto|ese|esa|este|esta|esos|esas|lo anterior|dicho requisito|ese requisito|esa clausula|it|that|this|those)\b/;
+const FOLLOW_STOP = new Set(["ejempl", "exampl", "eviden", "audito", "audita", "audit", "sencil", "simple", "simply", "explic", "explai", "planta", "aplica", "apply", "applie", "relaci", "relate", "pide", "piden", "pregun", "questi", "regist", "resume", "resumi", "summar", "breve", "dame", "papel", "paper", "papele", "mill", "facil", "pocas", "palabr", "short", "instan", "caso", "practi", "reviso", "need", "needed", "requir", "requis", "eso", "esto", "ese", "esa", "dar", "das", "puedes", "conect", "vincul", "linked", "bobina", "ceypab", "anteri", "tema", "aplico", "show", "mostra"]);
 function bestSentences(text, qtok, n = 3) {
   const sents = (text || "").replace(/\s+/g, " ").split(/(?<=[.;:!?])\s+(?=[A-ZÁÉÍÓÚÑ0-9•(])/).filter(s => s.length > 25);
   if (sents.length <= n) return sents.join(" ");
@@ -317,7 +354,7 @@ function sourcesLine(list, lang) {
   return `\n<<SRC>>${T.src}: ` + uniq.slice(0, 4).map(d => `${label(d)} (${d.origin === "user" ? T.mine : T.base})`).join(" · ");
 }
 function bodyOf(d, lang) {
-  if (d.type === "qa") return d.a;
+  if (d.type === "qa") return (lang === "en" && d.ae) ? d.ae : d.a;
   if (lang === "en" && d.en) return d.en;
   return d.es || d.en || "";
 }
@@ -330,71 +367,189 @@ function greetText(lang) {
     : `### Hola, Brando 🐺\nSoy **LOBO-Q**, tu asistente privado de análisis documental de calidad. Todo se procesa en este dispositivo.\n- Pregúntame por cláusulas, cambios y práctica de auditoría de **ISO 9001:2026, ISO 19011 e ISO 9004**.\n- Toca 📎 para **analizar un documento** (PDF, Word, TXT o una foto).\n- Pídeme **listas de verificación** o que **redacte una no conformidad**.\n- Enséñame temas nuevos en **Entrenar** (${nItems} elementos hasta ahora). Nunca aprendo de este chat.`;
 }
 
+function firstSents(text, n = 1) {
+  const s = (text || "").replace(/\s+/g, " ").split(/(?<=[.!?])\s+(?=[A-ZÁÉÍÓÚÑ0-9(])/);
+  return s.slice(0, n).join(" ");
+}
+function setSuggest(d, lang, used) {
+  if (!S.user.settings.suggest) { S.session.suggest = []; return; }
+  const E = lang === "en", out = [];
+  if (d.ev && used !== "ev") out.push(E ? "What evidence is needed?" : "¿Qué evidencia pide?");
+  if (d.c && /9001/.test(d.n || "") && used !== "audit") out.push(E ? "How do I audit it?" : "¿Cómo lo audito?");
+  if (used !== "example" && d.type !== "qa") out.push(E ? "Give me an example" : "Dame un ejemplo");
+  if (used !== "simple" && d.type !== "qa") out.push(E ? "Explain it simply" : "Explícalo sencillo");
+  if (d.c && /9001/.test(d.n || "") && used !== "plant") out.push(E ? "How does it apply in a paper mill?" : "¿Cómo aplica en la planta papelera?");
+  if (d.c && used !== "related" && out.length < 4) out.push(E ? "What is it related to?" : "¿Con qué se relaciona?");
+  S.session.suggest = out.slice(0, 4);
+}
+function headOf(d, lang) { return `${titleOf(d, lang)}${d.origin === "base" ? ` · ${d.n}${d.c ? " §" + d.c : ""}` : ""}`; }
+function plantFor(d) {
+  const docs = allDocs();
+  const hits = d.c ? docs.filter(x => /papel/i.test(x.n) && x.id !== d.id && (x.es || "").includes(d.c)) : [];
+  const proc = docs.find(x => x.id === "papel-proceso");
+  const steps = (d.c && proc) ? proc.es.split("→").map(s => s.trim()).filter(s => new RegExp("\\b" + d.c.replace(/\./g, "\\.") + "\\b").test(s)) : [];
+  const mine = search(`${d.t} planta papel bobina`, 6).filter(r => r.d.origin === "user" && r.s > 3).slice(0, 2);
+  return { hits, steps, mine };
+}
+function renderKind(kind, d, lang, q, results) {
+  const E = lang === "en", T = L10N[lang], body = bodyOf(d, lang);
+  S.session.topic = d; setSuggest(d, lang, kind);
+  const src = sourcesLine([{ d }], lang);
+  const c = d.c ? `§${d.c}` : "";
+  if (kind === "ev") {
+    if (d.ev) return `### ${E ? "Evidence" : "Evidencia"} · ${headOf(d, lang)}\n${d.ev}\n\n${E ? "It is usually confirmed by reviewing records, interviewing people and observing the activity on the floor." : "Normalmente se confirma revisando registros, entrevistando al personal y observando la actividad en piso."}${d.q ? `\n\n**${T.q}:** ${d.q}` : ""}` + src;
+    return (E ? `I don't have typical evidence stored for **${titleOf(d, lang)}**. In general, look for records, interviews and observation tied to the requirement.` : `No tengo evidencia típica registrada para **${titleOf(d, lang)}**. En general busca registros, entrevistas y observación ligados al requisito.`) + src;
+  }
+  if (kind === "audit") {
+    if (d.c && /9001/.test(d.n || "")) return checklist(d.c, [{ d }], lang);
+    return (E ? `### Auditing · ${headOf(d, lang)}\nDefine the criteria, choose a sample, ask open questions ("show me…", "how do you…") and record the evidence you actually see.` : `### Cómo auditarlo · ${headOf(d, lang)}\nDefine los criterios, elige una muestra, haz preguntas abiertas ("muéstreme…", "¿cómo hace…?") y registra la evidencia que realmente observes.`) + (d.q ? `\n**${T.q}:** ${d.q}` : "") + src;
+  }
+  if (kind === "simple") {
+    return `### ${E ? "In short" : "En pocas palabras"}: ${titleOf(d, lang)}\n${firstSents(body, 1)}${d.ev ? `\n\n**${E ? "What you'll be asked to show" : "Lo que te pedirán demostrar"}:** ${firstSents(d.ev, 1)}` : ""}` + src;
+  }
+  if (kind === "plant") {
+    const p = plantFor(d);
+    let out = `### ${E ? "In a paper mill" : "En planta papelera"} · ${headOf(d, lang)}\n`;
+    if (p.steps.length) out += (E ? "Process stages where it applies:" : "Etapas del proceso donde aplica:") + "\n" + p.steps.map(s => `- ${s}`).join("\n") + "\n";
+    for (const h of p.hits.slice(0, 2)) out += `\n**${titleOf(h, lang)}:** ${firstSents(bodyOf(h, lang), 2)}\n`;
+    for (const m of p.mine) out += `\n**${E ? "From your training" : "De tu entrenamiento"} (${label(m.d)}):** ${bestSentences(m.d.es, tokens(d.t), 2)}\n`;
+    if (!p.steps.length && !p.hits.length && !p.mine.length) out += E ? "I don't have a paper-mill application stored for this topic yet. You can teach me one in Train." : "Aún no tengo una aplicación específica de este tema en planta papelera. Puedes enseñármela en Entrenar.";
+    return out + sourcesLine([{ d }, ...p.hits.map(h => ({ d: h })), ...p.mine], lang);
+  }
+  if (kind === "related") {
+    const co = [];
+    if (d.c) for (const st of plantFor(d).steps) co.push(...clausesIn(st));
+    const cls = [...new Set([...clausesIn(bodyOf(d, "es")), ...co].filter(x => x !== d.c))];
+    const rel = cls.map(cc => allDocs().find(x => x.origin === "base" && x.c === cc && /9001/.test(x.n))).filter(Boolean);
+    const sr = rel.length >= 3 ? [] : search(d.t + " " + (d.k || ""), 6).filter(r => r.d.id !== d.id);
+    const extra = sr.filter(r => r.s >= (sr[0] ? sr[0].s * 0.5 : 0)).slice(0, 3).map(r => r.d);
+    const list = [...new Map([...rel, ...extra].map(x => [x.id, x])).values()].slice(0, 6);
+    return `### ${E ? "Related to" : "Se relaciona con"} · ${headOf(d, lang)}\n` + (list.length ? list.map(x => `- ${x.c ? "§" + x.c + " " : ""}${titleOf(x, lang)}`).join("\n") : (E ? "No direct links stored." : "No tengo vínculos directos registrados.")) + src;
+  }
+  if (kind === "example") {
+    const p = plantFor(d);
+    if (E) {
+      let out = `### Practical example · ${headOf(d, lang)}\n`;
+      if (d.ev || d.q) out += `Picture an internal audit of the process linked to ${c || "this topic"}. ${d.ev ? `The auditor asks to see: ${d.ev}` : ""}${d.q ? ` A typical question: "${d.q}"` : ""}\nIf 2 out of 10 sampled records lack the required information, that is a **finding** against ${c || "the requirement"}; if everything is complete and visibly applied on the floor, it is **conformity**.\n_Evidence and question are stored in Spanish._`;
+      else out += `${firstSents(body, 2)}\nI don't have a specific example stored; you can teach me one in Train.`;
+      if (p.steps.length) out += `\n\n**In a paper mill:** ${p.steps[0]}`;
+      return out + src;
+    }
+    let out = `### Ejemplo práctico · ${headOf(d, lang)}\n`;
+    if (d.ev || d.q) out += `Imagina una auditoría interna al proceso ligado a ${c || "este tema"}. ${d.ev ? `El auditor pide ver: ${d.ev.charAt(0).toLowerCase() + d.ev.slice(1)}` : ""}${d.q ? ` Una pregunta típica: “${d.q}”` : ""}\nSi en una muestra de 10 registros 2 no tienen la información requerida, eso sería un **hallazgo** contra ${c || "el requisito"}; si todo está completo y se ve aplicado en piso, hay **conformidad**.`;
+    else out += `${firstSents(body, 2)}\nNo tengo un ejemplo específico guardado; puedes enseñarme uno en Entrenar.`;
+    if (p.steps.length) out += `\n\n**En planta papelera:** ${p.steps[0]}`;
+    return out + src;
+  }
+  return renderFull(d, lang, q, results || [{ d, s: 10 }]);
+}
+function renderFull(top, lang, q, results) {
+  const T = L10N[lang], E = lang === "en", st = S.user.settings, style = st.style || "normal";
+  const qtok = qTokens(q);
+  S.session.topic = top; setSuggest(top, lang, null);
+  let body = top.type === "doc" ? bestSentences(bodyOf(top, lang), qtok, style === "detallado" ? 6 : 4) : bodyOf(top, lang);
+  if (style === "breve") body = top.type === "doc" ? bestSentences(bodyOf(top, lang), qtok, 2) : firstSents(body, 2);
+  let out = (style !== "breve" && Math.random() < 0.45) ? pick(OPEN[lang]) + "\n" : "";
+  out += `### ${headOf(top, lang)}\n${body}\n`;
+  if (style !== "breve") {
+    if (top.ev) out += `\n**${T.ev}:** ${top.ev}\n`;
+    if (top.q) out += `**${T.q}:** ${top.q}\n`;
+  }
+  const rel = results.slice(1, 4).filter(r => r.s > results[0].s * 0.35);
+  if (style === "detallado") for (const r of rel.slice(0, 2)) out += `\n#### ${headOf(r.d, lang)}\n${r.d.type === "doc" ? bestSentences(bodyOf(r.d, lang), qtok, 2) : firstSents(bodyOf(r.d, lang), 2)}\n`;
+  else if (style === "normal" && rel.length) out += `\n**${T.rel}:** ` + rel.map(r => `${titleOf(r.d, lang)} (${label(r.d)})`).join(" · ") + "\n";
+  if (lang === "en" && top.origin === "base" && style !== "breve" && (top.ev || top.q)) out += "\n_Evidence and audit question are stored in Spanish._\n";
+  const r1 = results[1];
+  if (r1 && r1.d.id !== top.id && r1.s >= results[0].s * 0.9 && nwords(norm(q)) <= 5) {
+    out += `\n${E ? "Did you mean" : "¿O te referías a"} **${titleOf(r1.d, lang)}**?\n`;
+    S.session.suggest = [titleOf(r1.d, lang), ...S.session.suggest].slice(0, 4);
+  }
+  return out + sourcesLine(results.slice(0, 3).filter(r => r.s >= results[0].s * 0.4), lang);
+}
+
 function answerLocal(query, lang, intent) {
-  const T = L10N[lang];
+  const T = L10N[lang], E = lang === "en";
   const sess = S.session;
+  sess.suggest = [];
   if (intent === "greet" || intent === "help") return greetText(lang);
-  if (intent === "thanks") return lang === "en" ? "You're welcome. Anything else on quality or audits?" : "Con gusto. ¿Algo más sobre calidad o auditoría?";
-  if (intent === "about") return lang === "en"
+  if (intent === "howareyou") return E ? "All good and ready to audit 🐺. What are we reviewing today?" : "Todo en orden y listo para auditar 🐺. ¿Qué revisamos hoy, Brando?";
+  if (intent === "bye") return E ? "See you, Brando. I'll be here whenever you need to review something." : "Hasta luego, Brando. Aquí estaré cuando necesites revisar algo de calidad. 🐺";
+  if (intent === "creator") return E ? "I was designed for you, Brando: a local app built with help from Claude (Anthropic). What I know comes from my base and from what you teach me in **Train**." : "Fui diseñado para ti, Brando: soy una app local construida con apoyo de Claude (Anthropic). Lo que sé viene de mi base inicial y de lo que tú me enseñas en **Entrenar**.";
+  if (intent === "learn") return E ? "I only learn from the **Train** tab: notes, Q&A, documents or knowledge packs (.json). I never learn from this chat, so a wrong statement here can't contaminate my base. I do keep the topic of this conversation in mind until you lock the app, so you can ask follow-ups like \"give me an example\"." : "Solo aprendo desde la pestaña **Entrenar**: notas, preguntas-respuestas, documentos o paquetes de conocimiento (.json). Nunca aprendo de este chat, así que algo incorrecto dicho aquí no contamina mi base. Eso sí, recuerdo el tema de esta conversación hasta que bloquees la app, para que me preguntes cosas como \"dame un ejemplo\" o \"¿cómo lo audito?\".";
+  if (intent === "thanks") { if (sess.topic) setSuggest(sess.topic, lang, null); return pick(E ? ["You're welcome. Anything else?", "Anytime, Brando."] : ["Con gusto. ¿Algo más?", "Para eso estoy, Brando. ¿Seguimos con otro tema?"]); }
+  if (intent === "about") return E
     ? `I'm **LOBO-Q** v${APP.ver}, a local assistant for quality document analysis based on ISO standards. Personal license **${LIC}** for ${OWNER}.`
     : `Soy **LOBO-Q** v${APP.ver}, asistente local de análisis documental basado en normas ISO. Licencia personal **${LIC}** de ${OWNER}.`;
-  if (intent === "analyzeHint") return lang === "en" ? "Tap the 📎 button and choose the document (PDF, DOCX, TXT or a photo). I'll review its structure, ISO 9001 coverage and wording, and give you a findings matrix." : "Toca el botón 📎 y elige el documento (PDF, DOCX, TXT o una foto). Revisaré su estructura, cobertura ISO 9001 y redacción, y te entregaré una matriz de hallazgos.";
+  if (intent === "analyzeHint") return E ? "Tap the 📎 button and choose the document (PDF, DOCX, TXT or a photo). I'll review its structure, ISO 9001 coverage and wording, and give you a findings matrix." : "Toca el botón 📎 y elige el documento (PDF, DOCX, TXT o una foto). Revisaré su estructura, cobertura ISO 9001 y redacción, y te entregaré una matriz de hallazgos.";
 
-  // Seguimiento contextual (solo de esta sesión; nada se guarda)
+  // Contexto de la conversación (solo en memoria de esta sesión; nunca se guarda)
   let q = query;
   if ((intent === "toEN" || intent === "toES") && sess.lastQuery) return answerLocal(sess.lastQuery, intent === "toEN" ? "en" : "es", intentOf(sess.lastQuery));
   if (intent === "more" && sess.lastResults.length > 1) {
     const extra = sess.lastResults.slice(1, 4);
-    let out = lang === "en" ? "### More on the topic\n" : "### Más sobre el tema\n";
+    let out = E ? "### More on the topic\n" : "### Más sobre el tema\n";
     for (const r of extra) out += `#### ${titleOf(r.d, lang)} (${label(r.d)})\n${r.d.origin === "user" && r.d.type === "doc" ? bestSentences(bodyOf(r.d, lang), tokens(sess.lastQuery), 3) : bodyOf(r.d, lang)}\n`;
+    setSuggest(extra[0].d, lang, null);
     return out + sourcesLine(extra, lang);
   }
-  const qtok0 = tokens(q).filter(t => !t.startsWith("§"));
+  const n = norm(query).replace(/[¿?¡!.,;:]+/g, " ");
+  const fk = followKind(n);
+  const hasClause = clausesIn(query).length > 0;
+  if (sess.topic && !hasClause && nwords(n) <= 10 && !["compare"].includes(intent)) {
+    const residual = qTokens(query).filter(t => !FOLLOW_STOP.has(t));
+    const own = residual.length ? search(query, 1) : [];
+    const ownStrong = own.length && own[0].s >= 6 && own[0].d.id !== sess.topic.id;
+    if ((intent === "checklist" || intent === "ncwrite") && (ANAPH.test(n) || !residual.length)) {
+      if (sess.topic.c) q = query + " " + sess.topic.c;
+      else if (intent === "checklist") return renderKind("audit", sess.topic, lang, query);
+    }
+    else if (fk && (!residual.length || !ownStrong)) return renderKind(fk, sess.topic, lang, query);
+    else if (ANAPH.test(n) && !ownStrong) return renderKind("full", sess.topic, lang, query);
+  }
+  const qtok0 = qTokens(q).filter(t => !t.startsWith("§"));
   if (qtok0.length <= 2 && !clausesIn(q).length && sess.lastQuery && intent === "general") {
     const own = search(q, 1);
-    const follow = /(ejemplo|example|evidencia|evidence|pregunta|question|registro|record|indicador|indicator|aplica|apply|papel|paper)/.test(norm(q));
-    if ((own.length && own[0].s < 4) || follow) q = sess.lastQuery + " " + q;
+    if (own.length && own[0].s < 4) q = sess.lastQuery + " " + q;
   }
 
   const results = search(q, 8);
   sess.lastResults = results; sess.lastQuery = q;
   if (!results.length || results[0].s < 2.5) return T.none;
-  const qtok = tokens(q);
+  const qtok = qTokens(q);
 
-  // Pregunta-respuesta entrenada con alta coincidencia
+  // Pregunta-respuesta entrenada (considera todas sus variantes)
   const qa = results.find(r => r.d.type === "qa");
   if (qa) {
-    const a = new Set(tokens(qa.d.qq)), bq = new Set(qtok);
-    const inter = [...a].filter(x => bq.has(x)).length;
-    if (inter / Math.max(1, Math.min(a.size, bq.size)) >= 0.6) return `### ${T.trained}\n${qa.d.a}` + sourcesLine([qa], lang);
+    const bq = new Set(qtok);
+    let best = 0;
+    for (const v of (qa.d.qv || qa.d.qq || "").split(" | ")) {
+      const a = new Set(qTokens(v)); if (!a.size) continue;
+      const inter = [...a].filter(x => bq.has(x)).length;
+      best = Math.max(best, inter / Math.max(1, Math.min(a.size, bq.size)));
+    }
+    if (best >= 0.6) { sess.topic = qa.d; setSuggest(qa.d, lang, null); return `### ${qa.d.qq}\n${bodyOf(qa.d, lang)}` + sourcesLine([qa], lang); }
   }
 
-  if (intent === "checklist") return checklist(q, results, lang);
+  if (intent === "checklist") { const out = checklist(q, results, lang); const d0 = results.find(r => r.d.c); if (d0) { sess.topic = d0.d; setSuggest(d0.d, lang, "audit"); } return out; }
   if (intent === "ncwrite") return ncDraft(query, results, lang);
   if (intent === "compare") {
-    const n = norm(q);
-    if (/2015|2026|cambio|change|nuevo|new|transicion/.test(n)) {
+    const nq = norm(q);
+    if (/2015|2026|cambio|change|nuevo|new|transicion/.test(nq)) {
       const ch = allDocs().find(d => d.id === "9001-cambios");
-      if (ch) return `### ${titleOf(ch, lang)}\n${bodyOf(ch, lang)}` + sourcesLine([{ d: ch }], lang);
+      if (ch) { sess.topic = ch; setSuggest(ch, lang, null); return `### ${titleOf(ch, lang)}\n${bodyOf(ch, lang)}` + sourcesLine([{ d: ch }], lang); }
     }
     const cl = clausesIn(q);
     let pair = [];
     if (cl.length >= 2) pair = cl.slice(0, 2).map(c => results.find(r => r.d.c === c) || search(c, 1)[0]).filter(Boolean);
     if (pair.length < 2) pair = results.slice(0, 2);
-    let out = lang === "en" ? "### Comparison\n" : "### Comparación\n";
+    let out = E ? "### Comparison\n" : "### Comparación\n";
     for (const r of pair) out += `#### ${titleOf(r.d, lang)} (${label(r.d)})\n${r.d.type === "doc" ? bestSentences(bodyOf(r.d, lang), qtok, 3) : bodyOf(r.d, lang)}\n`;
+    sess.topic = pair[0].d;
     return out + sourcesLine(pair, lang);
   }
-
   const top = results[0].d;
-  let out = `### ${titleOf(top, lang)}${top.origin === "base" ? ` · ${top.n}${top.c ? " §" + top.c : ""}` : ""}\n`;
-  out += (top.type === "doc" ? bestSentences(bodyOf(top, lang), qtok, 4) : bodyOf(top, lang)) + "\n";
-  if (top.ev) out += `\n**${T.ev}:** ${top.ev}\n`;
-  if (top.q) out += `**${T.q}:** ${top.q}\n`;
-  const rel = results.slice(1, 4).filter(r => r.s > results[0].s * 0.35);
-  if (rel.length) out += `\n**${T.rel}:** ` + rel.map(r => `${titleOf(r.d, lang)} (${label(r.d)})`).join(" · ") + "\n";
-  if (lang === "en" && top.origin === "base" && (top.ev || top.q)) out += "\n_Evidence and audit question are stored in Spanish._\n";
-  return out + sourcesLine(results.slice(0, 3).filter(r => r.s >= results[0].s * 0.4), lang);
+  if (fk) return renderKind(fk, top, lang, q, results);
+  return renderFull(top, lang, q, results);
 }
 
 function checklist(q, results, lang) {
@@ -441,8 +596,9 @@ const S_TXT = { noGPU: "Este navegador no tiene WebGPU. El motor neuronal requie
 async function answerNeural(query, lang, bubble) {
   const results = search(query, 5);
   S.session.lastResults = results; S.session.lastQuery = query;
+  if (results[0]) { S.session.topic = results[0].d; setSuggest(results[0].d, lang, null); } else S.session.suggest = [];
   const ctx = results.map((r, i) => `[${i + 1}] ${label(r.d)} — ${titleOf(r.d, "es")}: ${r.d.type === "doc" ? bestSentences(r.d.es, tokens(query), 5) : bodyOf(r.d, "es")}${r.d.ev ? " Evidencia: " + r.d.ev : ""}`).join("\n");
-  const sys = `Eres LOBO-Q, asistente personal de análisis documental y gestión de la calidad de ${OWNER}. Te basas en normas ISO (9001:2026, 19011:2018, 9004:2018, 9000) y en lo que el usuario te ha enseñado. Reglas: 1) Responde SOLO en ${lang === "en" ? "inglés (English)" : "español"}. 2) Usa el CONTEXTO como fuente principal y cita entre corchetes el número de fuente o la cláusula. 3) Si el contexto no contiene la respuesta, dilo y sugiere enseñarlo en la pestaña Entrenar; nunca inventes requisitos ni numerales. 4) Parafrasea; no reproduzcas textos completos de normas. 5) Sé claro, estructurado y conciso; usa viñetas cuando ayuden.`;
+  const sys = `Eres LOBO-Q, asistente personal de análisis documental y gestión de la calidad de ${OWNER}. Te basas en normas ISO (9001:2026, 19011:2018, 9004:2018, 9000) y en lo que el usuario te ha enseñado. Reglas: 1) Responde SOLO en ${lang === "en" ? "inglés (English)" : "español"}. 2) Usa el CONTEXTO como fuente principal y cita entre corchetes el número de fuente o la cláusula. 3) Si el contexto no contiene la respuesta, dilo y sugiere enseñarlo en la pestaña Entrenar; nunca inventes requisitos ni numerales. 4) Parafrasea; no reproduzcas textos completos de normas. 5) Sé claro, estructurado y conciso; usa viñetas cuando ayuden. 6) Tono conversacional, cercano y profesional; puedes llamar al usuario Brando. 7) Si la pregunta es ambigua o se refiere a "eso"/"esto", interprétala con el tema reciente de la conversación; si aun así no queda claro, pide una aclaración breve. 8) Cuando sea útil, termina con una sugerencia corta de siguiente paso (evidencia, ejemplo o cómo auditarlo).${S.session.topic ? ` Tema reciente: ${titleOf(S.session.topic, "es")}${S.session.topic.c ? " (§" + S.session.topic.c + ")" : ""}.` : ""}`;
   const hist = S.session.history.slice(-4);
   const messages = [{ role: "system", content: sys }, ...hist, { role: "user", content: `CONTEXTO:\n${ctx || "(sin coincidencias en la base)"}\n\nPREGUNTA: ${query}` }];
   let acc = "";
@@ -719,7 +875,7 @@ $("#lockForm").addEventListener("submit", async e => {
 });
 $("#lockRestore").onclick = () => $("#fileRestore").click();
 function lockApp() {
-  S.key = null; S.user = null; S.index = null; S.session = { lastQuery: "", lastLang: "es", lastResults: [], lastAnswer: null, history: [] };
+  S.key = null; S.user = null; S.index = null; S.session = { lastQuery: "", lastLang: "es", lastResults: [], lastAnswer: null, history: [], topic: null, suggest: [] };
   $("#msgs").innerHTML = ""; $("#app").classList.add("hidden"); $("#lock").classList.remove("hidden");
   initLock();
 }
@@ -779,7 +935,7 @@ async function send(text) {
   const intent = intentOf(text);
   try {
     let out;
-    const useNeural = S.user.settings.engine === "neural" && S.llm && !["greet", "thanks", "about", "help", "analyzeHint", "checklist", "ncwrite"].includes(intent);
+    const useNeural = S.user.settings.engine === "neural" && S.llm && !["greet", "thanks", "about", "help", "analyzeHint", "checklist", "ncwrite", "howareyou", "bye", "creator", "learn"].includes(intent);
     if (useNeural) out = await answerNeural(text, lang, bub);
     else out = answerLocal(text, lang, intent);
     setBub(bub, out);
@@ -787,6 +943,12 @@ async function send(text) {
     copyBtn.innerHTML = `<button class="btn sec sm">${lang === "en" ? "Copy" : "Copiar"}</button>`;
     copyBtn.firstChild.onclick = () => { navigator.clipboard?.writeText(out.replace("\n<<SRC>>", "\n") + `\n— LOBO-Q · ${LIC}`).then(() => toast(lang === "en" ? "Copied" : "Copiado")); };
     bub.appendChild(copyBtn);
+    const sg = S.session.suggest || [];
+    if (sg.length) {
+      const box = document.createElement("div"); box.className = "sugg";
+      sg.forEach(t => { const c = document.createElement("button"); c.className = "chip"; c.textContent = t; c.onclick = () => send(t); box.appendChild(c); });
+      bub.appendChild(box);
+    }
   } catch (err) {
     setBub(bub, answerLocal(text, lang, intent) + `\n\n_(${lang === "en" ? "Neural engine failed; local answer shown" : "El motor neuronal falló; se muestra respuesta local"}: ${esc(err.message)})_`);
   }
@@ -862,12 +1024,12 @@ function addDocToTraining(ex, tema) {
 function renderTrain() {
   const v = $("#vTrain");
   const items = S.user.items;
-  const docs = {}; items.filter(i => i.type === "doc").forEach(i => { (docs[i.grp] ||= { src: i.src, n: i.n, count: 0, active: i.active !== false, created: i.created }).count++; });
-  const singles = items.filter(i => i.type !== "doc").sort((a, b) => b.created - a.created);
+  const docs = {}; items.filter(i => i.grp).forEach(i => { (docs[i.grp] ||= { src: i.src, n: i.n, count: 0, active: i.active !== false, created: i.created, pack: !!i.pack }).count++; });
+  const singles = items.filter(i => !i.grp).sort((a, b) => b.created - a.created);
   v.innerHTML = `
   <div class="card"><h2>Entrenamiento</h2>
     <p class="note">Esta es la única forma en que LOBO-Q aprende. El chat <b>nunca</b> modifica esta base. Todo queda cifrado en el dispositivo.</p>
-    <div class="seg"><button data-t="nota">Nota / tema</button><button data-t="qa">Pregunta-respuesta</button><button data-t="doc">Documento</button></div>
+    <div class="seg"><button data-t="nota">Nota / tema</button><button data-t="qa">Pregunta-respuesta</button><button data-t="doc">Documento</button><button data-t="pack">Paquete</button></div>
     <div id="tForm"></div>
   </div>
   <div class="card"><h2>Lo que he aprendido <span class="tag ice">${items.length}</span></h2>
@@ -897,6 +1059,36 @@ function renderTrain() {
       if (!it.qq || !it.a) return toast("Escribe pregunta y respuesta.");
       S.user.items.push(it); await saveVault(); buildIndex(); toast("Aprendido ✔"); renderTrain();
     };
+  } else if (trainTab === "pack") {
+    f.innerHTML = `<p class="note">Un <b>paquete</b> (.json) agrega de una vez muchas preguntas-respuestas (con varias formas de preguntar) y notas. Si importas de nuevo un paquete con el mismo nombre, se reemplaza su versión anterior.</p>
+      <div class="row"><button class="btn" id="pPick">Elegir paquete .json</button></div><div id="pProg"></div>
+      <input type="file" id="pFile" class="hidden" accept=".json,application/json">`;
+    $("#pPick").onclick = () => $("#pFile").click();
+    $("#pFile").onchange = async e => {
+      const file = e.target.files[0]; e.target.value = ""; if (!file) return;
+      const pr = $("#pProg");
+      try {
+        const data = JSON.parse(await file.text());
+        if (!data.lobo_pack || !Array.isArray(data.items)) throw new Error("El archivo no es un paquete de LOBO-Q.");
+        const name = String(data.nombre || file.name).slice(0, 80);
+        const before = S.user.items.length;
+        S.user.items = S.user.items.filter(i => !(i.pack && i.src === name));
+        const replaced = before - S.user.items.length;
+        const grp = uid(), now = Date.now(); let n = 0;
+        for (const it of data.items) {
+          const base = { id: uid(), grp, pack: true, src: name, n: String(it.tema || name).slice(0, 60), c: String(it.clausula || ""), k: String(it.claves || ""), active: true, created: now };
+          if (it.tipo === "qa" && Array.isArray(it.preguntas) && it.preguntas.length && it.respuesta) {
+            const qs = it.preguntas.map(String).filter(Boolean);
+            S.user.items.push({ ...base, type: "qa", qq: qs[0], qv: qs.join(" | "), a: String(it.respuesta), ae: it.respuesta_en ? String(it.respuesta_en) : "", t: qs[0], es: String(it.respuesta) }); n++;
+          } else if (it.tipo === "nota" && it.titulo && it.contenido) {
+            S.user.items.push({ ...base, type: "nota", t: String(it.titulo), es: String(it.contenido), en: it.contenido_en ? String(it.contenido_en) : "" }); n++;
+          }
+        }
+        if (!n) throw new Error("El paquete no contiene elementos válidos.");
+        await saveVault(); buildIndex();
+        toast(`📦 ${n} elementos aprendidos de "${name}"${replaced ? " (versión anterior reemplazada)" : ""}`); renderTrain();
+      } catch (err) { pr.innerHTML = `<p class="note" style="color:var(--bad)">${esc(err.message)}</p>`; }
+    };
   } else {
     f.innerHTML = `${temaSel}<p class="note">PDF, Word (.docx), TXT o foto. Los PDF escaneados se pueden leer con OCR en el dispositivo (lento). El texto se divide en fragmentos y se cifra.</p>
       <div class="row"><button class="btn" id="tPick">Elegir documento</button></div><div id="tProg"></div>
@@ -921,12 +1113,12 @@ function renderTrain() {
   const draw = (filter = "") => {
     const fn = norm(filter);
     const rows = [];
-    for (const [g, d] of Object.entries(docs)) if (!fn || norm(d.src + " " + d.n).includes(fn)) rows.push(`<div class="it"><div class="b"><b>📄 ${esc(d.src)}</b><small><span class="tag">${esc(d.n)}</span>${d.count} fragmentos · ${fmtDate(d.created)}</small></div><label class="sw"><input type="checkbox" data-g="${g}" ${d.active ? "checked" : ""}><span></span></label><button class="btn bad sm" data-dg="${g}">✕</button></div>`);
+    for (const [g, d] of Object.entries(docs)) if (!fn || norm(d.src + " " + d.n).includes(fn)) rows.push(`<div class="it"><div class="b"><b>${d.pack ? "📦" : "📄"} ${esc(d.src)}</b><small><span class="tag">${esc(d.n)}</span>${d.count} ${d.pack ? "elementos" : "fragmentos"} · ${fmtDate(d.created)}</small></div><label class="sw"><input type="checkbox" data-g="${g}" ${d.active ? "checked" : ""}><span></span></label><button class="btn bad sm" data-dg="${g}">✕</button></div>`);
     for (const i of singles) if (!fn || norm(i.t + " " + i.es + " " + i.n).includes(fn)) rows.push(`<div class="it"><div class="b"><b>${i.type === "qa" ? "❓ " : "📝 "}${esc(i.t)}</b><small><span class="tag">${esc(i.n)}</span>${i.c ? "§" + esc(i.c) + " · " : ""}${fmtDate(i.created)}</small><div class="pv">${esc(i.type === "qa" ? i.a : i.es)}</div></div><label class="sw"><input type="checkbox" data-i="${i.id}" ${i.active !== false ? "checked" : ""}><span></span></label><button class="btn bad sm" data-di="${i.id}">✕</button></div>`);
     list.innerHTML = rows.join("") || `<p class="note">Aún no me has enseñado nada propio. Mi base inicial cubre ISO 9001:2026, 19011, 9004 y práctica de auditoría.</p>`;
     $$("input[data-g]", list).forEach(c => c.onchange = async () => { S.user.items.forEach(i => { if (i.grp === c.dataset.g) i.active = c.checked; }); await saveVault(); buildIndex(); });
     $$("input[data-i]", list).forEach(c => c.onchange = async () => { const it = S.user.items.find(i => i.id === c.dataset.i); it.active = c.checked; await saveVault(); buildIndex(); });
-    $$("button[data-dg]", list).forEach(b => b.onclick = async () => { if (!confirm("¿Eliminar este documento del entrenamiento?")) return; S.user.items = S.user.items.filter(i => i.grp !== b.dataset.dg); await saveVault(); buildIndex(); renderTrain(); });
+    $$("button[data-dg]", list).forEach(b => b.onclick = async () => { if (!confirm("¿Eliminar este documento o paquete del entrenamiento?")) return; S.user.items = S.user.items.filter(i => i.grp !== b.dataset.dg); await saveVault(); buildIndex(); renderTrain(); });
     $$("button[data-di]", list).forEach(b => b.onclick = async () => { if (!confirm("¿Eliminar este elemento?")) return; S.user.items = S.user.items.filter(i => i.id !== b.dataset.di); await saveVault(); buildIndex(); renderTrain(); });
   };
   draw(); $("#tSearch", v).oninput = e => draw(e.target.value);
@@ -969,6 +1161,12 @@ function renderSet() {
     <p class="note">LOBO-Q solo conversa en español o inglés. En automático responde en el idioma de tu pregunta.</p>
     <select class="inp" id="sLang"><option value="auto">Automático</option><option value="es">Siempre español</option><option value="en">Always English</option></select>
   </div>
+  <div class="card"><h2>Conversación</h2>
+    <label class="f">Estilo de respuesta</label>
+    <select class="inp" id="sStyle"><option value="breve">Breve (directo al punto)</option><option value="normal">Normal</option><option value="detallado">Detallado (más contexto)</option></select>
+    <div class="row" style="margin-top:12px;justify-content:space-between"><span style="flex:1;font-size:14px">Sugerencias de seguimiento bajo cada respuesta</span><label class="sw" style="flex:0 0 44px"><input type="checkbox" id="sSugg"><span></span></label></div>
+    <p class="note">LOBO-Q recuerda el tema de la conversación mientras la app está desbloqueada (para preguntas como "dame un ejemplo" o "¿cómo lo audito?"), pero no lo guarda ni aprende de él.</p>
+  </div>
   <div class="card"><h2>Motor de respuesta</h2>
     <p class="note"><b>Local</b>: búsqueda semántica ligera sobre tu base; funciona sin conexión en cualquier teléfono. <b>Neuronal (experimental)</b>: modelo de lenguaje que corre en el teléfono con WebGPU para redactar con más naturalidad usando tu base como contexto. Se descarga una sola vez y luego funciona sin conexión.</p>
     <select class="inp" id="sEngine"><option value="local">Local (recomendado)</option><option value="neural">Neuronal en el dispositivo</option></select>
@@ -990,6 +1188,9 @@ function renderSet() {
   </div>
   <div class="card"><h2>Zona de riesgo</h2><p class="note">Borra todo LOBO-Q de este dispositivo (entrenamiento, PIN y ajustes). Haz un respaldo antes.</p><button class="btn bad" id="sWipe">Borrar todo</button></div>
   <p class="note" style="text-align:center;color:var(--mut);font-size:11px">LOBO-Q · ${LIC} · Uso personal exclusivo de ${esc(OWNER)}. Prohibida su copia o distribución no autorizada.</p>`;
+  $("#sStyle").value = st.style || "normal"; $("#sSugg").checked = st.suggest !== false;
+  $("#sStyle").onchange = async e => { st.style = e.target.value; await saveVault(); };
+  $("#sSugg").onchange = async e => { st.suggest = e.target.checked; await saveVault(); };
   $("#sLang").value = st.lang; $("#sEngine").value = st.engine; $("#sModel").value = st.model; $("#sLock").value = String(st.autolock);
   $("#sLang").onchange = async e => { st.lang = e.target.value; await saveVault(); };
   $("#sLock").onchange = async e => { st.autolock = +e.target.value; await saveVault(); resetAutolock(); };
@@ -1064,11 +1265,14 @@ async function changePin() {
 
 /* ═════════════ PWA ═════════════ */
 if ("serviceWorker" in navigator && location.protocol === "https:") {
-  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+  const hadCtrl = !!navigator.serviceWorker.controller;
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").then(r => r.update()).catch(() => {}));
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadCtrl && !reloaded && !S.key) { reloaded = true; location.reload(); } else if (hadCtrl) toast("🐺 LOBO-Q se actualizó. Bloquea y vuelve a abrir para usar la nueva versión.", 5000); });
 }
 
 /* API mínima para pruebas automatizadas */
-window.__LOBOQ = { tokens, search: (q, k) => search(q, k), detectLang, intentOf, answerLocal: (q, l) => answerLocal(q, l || "es", intentOf(q)), analyzeDocument, md, state: S };
+window.__LOBOQ = { qTokens, tokens, search: (q, k) => search(q, k), detectLang, intentOf, answerLocal: (q, l) => answerLocal(q, l || "es", intentOf(q)), analyzeDocument, md, state: S };
 
 initLock();
 })();
