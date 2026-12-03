@@ -91,6 +91,8 @@ nav button.on{color:var(--ice)}
 .bub th,.bub td{border:1px solid var(--line);padding:5px 7px;text-align:left;vertical-align:top}
 .bub th{background:var(--panel2);color:var(--silver)}
 .bub .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+@media (max-width:600px){.bub table.stk{min-width:0}.bub .stk tr:first-child{display:none}.bub .stk tr{display:block;border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:6px 9px}.bub .stk td{display:block;border:0;padding:3px 0;white-space:normal!important}.bub .stk td::before{content:attr(data-l) ": ";color:var(--mut);font-weight:600}.bub .stk td:first-child{font-weight:700;color:var(--ice)}.bub .stk td:first-child::before{content:"#";color:var(--ice)}}
+.bub h3+p>i:only-child{color:var(--mut);font-size:12px;font-style:normal}
 .bub .sugg{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .bub .sugg .chip{font-size:12px;padding:5px 10px;color:var(--ice);border-color:var(--ice2);background:transparent}
 .bub code{background:#0d141d;padding:1px 5px;border-radius:5px}
@@ -231,6 +233,7 @@ details.ent .body p{margin:6px 0}
 <div id="toast" class="hidden"></div>
 
 <script src="kb.js"></script>
+<script src="kb_simple.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

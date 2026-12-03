@@ -5,7 +5,7 @@
 "use strict";
 
 /* ═════════════ Identidad, licencia e integridad ═════════════ */
-const APP = { name: "LOBO-Q", ver: "1.1.0", fmt: 1 };
+const APP = { name: "LOBO-Q", ver: "1.2.1", fmt: 1 };
 const OWNER = "Brando de Jesús Villalobos Villalobos";
 const OWNER_SIG = "4b2c83e9fdbe9dfda2ca5f923fd8b04ea8f946a1da69709221c1e3cdbcece1cd";
 const LIC = "LQ-BJVV-" + OWNER_SIG.slice(0, 8).toUpperCase();
@@ -15,14 +15,14 @@ const MODELS = {
   "Qwen2.5-0.5B-Instruct-q4f16_1-MLC": "Qwen 2.5 · 0.5B (≈400 MB, más ligero)"
 };
 const CDN = {
-  pdf: "lib/pdf.min.js",
-  pdfWorker: "lib/pdf.worker.min.js",
-  jszip: "lib/jszip.min.js",
-  tess: "lib/tesseract.min.js",
-  tessWorker: "lib/ocr/worker.min.js",
-  tessCore: "lib/ocr/",
-  tessLang: "lib/ocr/lang",
-  webllm: "lib/web-llm.js"
+  pdf: "pdf.min.js",
+  pdfWorker: "pdf.worker.min.js",
+  jszip: "jszip.min.js",
+  tess: "tesseract.min.js",
+  tessWorker: "worker.min.js",
+  tessCore: "./",
+  tessLang: "./",
+  webllm: "web-llm.js"
 };
 const absURL = p => new URL(p, location.href).href;
 
@@ -114,7 +114,7 @@ const fmtDate = t => t ? new Date(t).toLocaleString("es-MX", { dateStyle: "mediu
 
 const STOP = new Set(("a al algo algunas algunos ante antes como con contra cual cuales cuando de del desde donde dos e el ella ellas ellos en entre era es esa esas ese eso esos esta estas este esto estos fue ha hay la las le les lo los mas me mi mis mucho muy nada ni no nos o otra otras otro otros para pero poco por porque que quien se ser si sin sobre son su sus tambien te tiene tu un una uno unos y ya yo " +
   "dime explica explicame quiero saber puedes podrias favor hola necesito sobre cual cuales sea seria dame muestra muestrame acerca " +
-  "the of and to in is are was were be been it its this that these those for on with as by at from or an a do does did can could would should will what which who whom how why when where about into than then them they their there here you your i me my we our please tell explain show give iso norma standard clausula clause apartado requiere require requires pide exige dice says").split(/\s+/));
+  "the of and to in is are was were be been it its this that these those for on with as by at from or an a do does did can could would should will what which who whom how why when where about into than then them they their there here you your i me my we our please tell explain show give iso norma standard clausula clause apartado requiere require requires pide exige dice says debe deben debera deberan tener tienen puede pueden hacer hace cuenta contar must shall have has").split(/\s+/));
 const PHRASES = [
   [/\bno ?conformidad(es)?\b|\bnon-?conformit(y|ies)\b/g, " noconformidad "],
   [/\bacci(o|ó)n(es)? correctivas?\b|\bcorrective actions?\b/g, " accioncorrectiva "],
@@ -160,8 +160,8 @@ const clausesIn = text => (norm(text).match(/\b\d{1,2}(?:\.\d{1,2}){1,3}\b/g) ||
 
 /* ═════════════ Detección de idioma (solo ES / EN) ═════════════ */
 const LW = {
-  es: "de la que el en y los se del las un por con una su para es al lo como mas pero sus le ya fue este ha porque esta son entre cuando muy sin sobre tambien hasta hay donde quien desde todo nos durante todos uno les ni contra otros ese eso ante ellos esto antes algunos unos yo otro otras otra el tanto esa estos mucho nada cual poco ella estar estas algo como cual dime explica hola gracias puedes requisito norma clausula auditoria calidad necesito redacta haz dame cuales debe".split(" "),
-  en: "the of and to in is you that it was for on are as with they at be this have from or one had by but not what all were we when your can said there an each which she do how their if will up other about out many then them these so some would make like into has more could people than been who its now did get come made may hello hi thanks please explain tell write audit quality requirement clause give list should does".split(" "),
+  es: "de la que el en y los se del las un por con una su para es al lo como mas pero sus le ya fue este ha porque esta son entre cuando muy sin sobre tambien hasta hay donde quien desde todo nos durante todos uno les ni contra otros ese eso ante ellos esto antes algunos unos yo otro otras otra el tanto esa estos mucho nada cual poco ella estar estas algo como cual dime explica hola gracias puedes requisito norma clausula auditoria calidad necesito redacta haz dame cuales debe explicalo sencillo ejemplo evidencia pide audito planta papelera relaciona resumelo".split(" "),
+  en: "the of and to in is you that it was for on are as with they at be this have from or one had by but not what all were we when your can said there an each which she do how their if will up other about out many then them these so some would make like into has more could people than been who its now did get come made may hello hi thanks please explain tell write audit quality requirement clause give list should does example simply evidence needed related apply".split(" "),
   pt: "nao voce uma sao isso muito obrigado entao seu sua pelo pela nos ola tudo bem fazer qual quais voces tambem".split(" "),
   fr: "le les est et une des pour pas vous je avec qui dans ce sur bonjour merci cest etre tres quoi comment pourquoi nous".split(" "),
   de: "der die das und ist nicht ich sie mit auf fur ein eine danke bitte wie was warum wir haben".split(" "),
@@ -249,19 +249,22 @@ function search(query, k = 6) {
   const qn = norm(query);
   const k1 = 1.4, b = 0.75;
   const res = [];
+  const idfOf = w => Math.log(1 + (N - (df.get(w) || 0) + 0.5) / ((df.get(w) || 0) + 0.5));
+  const idfTot = qset.reduce((a, w) => a + (df.has(w) ? idfOf(w) : 0), 0) || 1;
   for (const r of rows) {
-    let s = 0;
+    let s = 0, idfHit = 0;
     for (const w of qset) {
       const f = r.tf.get(w); if (!f) continue;
-      const n = df.get(w) || 0;
-      const idf = Math.log(1 + (N - n + 0.5) / (n + 0.5));
+      const idf = idfOf(w); idfHit += idf;
       s += idf * (f * (k1 + 1)) / (f + k1 * (1 - b + b * r.len / avg));
     }
+    s *= 0.4 + 0.6 * (idfHit / idfTot);
     const d = r.d;
     const qw = qset.filter(w => !w.startsWith("§") && !/^\d+$/.test(w));
     if (s > 0 && qw.length) s += 3.5 * qw.filter(w => r.tt.has(w)).length / qw.length;
     for (const c of qClauses) {
-      if (d.c === c) s += 9; else if (d.c && (d.c.startsWith(c + ".") || c.startsWith(d.c + "."))) s += 3;
+      const own = (/19011/.test(qn) && /19011/.test(d.n)) || (/9004/.test(qn) && /9004/.test(d.n)) || (!/19011|9004/.test(qn) && /9001/.test(d.n));
+      if (d.c === c) s += own ? 9 : 3; else if (d.c && (d.c.startsWith(c + ".") || c.startsWith(d.c + "."))) s += 3;
     }
     if (/19011/.test(qn) && /19011/.test(d.n)) s += 2.5;
     if (/9004/.test(qn) && /9004/.test(d.n)) s += 2.5;
@@ -280,7 +283,7 @@ function md(src) {
   let html = "", inUl = false, inOl = false, tbl = null;
   const inline = s => s.replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/`(.+?)`/g, "<code>$1</code>").replace(/(^|[\s(])_(.+?)_(?=[\s).,;:]|$)/g, "$1<i>$2</i>");
   const close = () => { if (inUl) { html += "</ul>"; inUl = false; } if (inOl) { html += "</ol>"; inOl = false; } if (tbl) { html += renderTbl(tbl); tbl = null; } };
-  const renderTbl = t => { const [h, , ...body] = t; const cells = r => r.replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim())); return `<div class="tw"><table><tr>${cells(h).map(c => `<th>${c}</th>`).join("")}</tr>${body.map(r => `<tr>${cells(r).map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`; };
+  const renderTbl = t => { const [h, , ...body] = t; const cells = r => r.replace(/^\||\|$/g, "").split("|").map(c => inline(c.trim())); const hd = cells(h); return `<div class="tw"><table class="stk"><tr>${hd.map(c => `<th>${c}</th>`).join("")}</tr>${body.map(r => `<tr>${cells(r).map((c, k) => `<td data-l="${(hd[k] || "").replace(/<[^>]+>/g, "")}">${c}</td>`).join("")}</tr>`).join("")}</table></div>`; };
   for (const L of lines) {
     if (/^\s*\|.*\|\s*$/.test(L)) { if (!tbl) { close(); tbl = []; } tbl.push(L.trim()); continue; }
     if (tbl) { html += renderTbl(tbl); tbl = null; }
@@ -351,7 +354,7 @@ function label(d) {
 function sourcesLine(list, lang) {
   const T = L10N[lang];
   const uniq = [...new Map(list.map(r => [label(r.d), r.d])).values()];
-  return `\n<<SRC>>${T.src}: ` + uniq.slice(0, 4).map(d => `${label(d)} (${d.origin === "user" ? T.mine : T.base})`).join(" · ");
+  return `\n<<SRC>>📚 ` + uniq.slice(0, 3).map(d => `${label(d)}${d.origin === "user" ? " (" + T.mine + ")" : ""}`).join(" · ");
 }
 function bodyOf(d, lang) {
   if (d.type === "qa") return (lang === "en" && d.ae) ? d.ae : d.a;
@@ -382,7 +385,7 @@ function setSuggest(d, lang, used) {
   if (d.c && used !== "related" && out.length < 4) out.push(E ? "What is it related to?" : "¿Con qué se relaciona?");
   S.session.suggest = out.slice(0, 4);
 }
-function headOf(d, lang) { return `${titleOf(d, lang)}${d.origin === "base" ? ` · ${d.n}${d.c ? " §" + d.c : ""}` : ""}`; }
+function headOf(d, lang) { return `${titleOf(d, lang)}${d.c ? ` (§${d.c})` : ""}`; }
 function plantFor(d) {
   const docs = allDocs();
   const hits = d.c ? docs.filter(x => /papel/i.test(x.n) && x.id !== d.id && (x.es || "").includes(d.c)) : [];
@@ -405,7 +408,7 @@ function renderKind(kind, d, lang, q, results) {
     return (E ? `### Auditing · ${headOf(d, lang)}\nDefine the criteria, choose a sample, ask open questions ("show me…", "how do you…") and record the evidence you actually see.` : `### Cómo auditarlo · ${headOf(d, lang)}\nDefine los criterios, elige una muestra, haz preguntas abiertas ("muéstreme…", "¿cómo hace…?") y registra la evidencia que realmente observes.`) + (d.q ? `\n**${T.q}:** ${d.q}` : "") + src;
   }
   if (kind === "simple") {
-    return `### ${E ? "In short" : "En pocas palabras"}: ${titleOf(d, lang)}\n${firstSents(body, 1)}${d.ev ? `\n\n**${E ? "What you'll be asked to show" : "Lo que te pedirán demostrar"}:** ${firstSents(d.ev, 1)}` : ""}` + src;
+    return `### ${E ? "In short" : "En pocas palabras"}: ${titleOf(d, lang)}\n${gist(d, lang) || firstSents(body, 1)}${d.ev ? `\n\n**${E ? "What you'll be asked to show" : "Lo que te pedirán demostrar"}:** ${firstSents(d.ev, 1)}` : ""}` + src;
   }
   if (kind === "plant") {
     const p = plantFor(d);
@@ -443,26 +446,75 @@ function renderKind(kind, d, lang, q, results) {
   }
   return renderFull(d, lang, q, results || [{ d, s: 10 }]);
 }
+function gist(d, lang) {
+  const g = (window.LOBO_SIMPLE || {})[d.id];
+  if (g) return lang === "en" ? g[1] : g[0];
+  return "";
+}
+/* Convierte enumeraciones largas en viñetas para que se lean claro en el teléfono */
+function splitTop(str, sep) {
+  const out = []; let depth = 0, cur = "";
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "(") depth++; else if (ch === ")") depth = Math.max(0, depth - 1);
+    if (depth === 0 && str.startsWith(sep, i)) { out.push(cur); cur = ""; i += sep.length - 1; continue; }
+    cur += ch;
+  }
+  out.push(cur); return out.map(x => x.trim()).filter(Boolean);
+}
+function bulletize(text) {
+  if (!text) return "";
+  const t = text.replace(/\s+/g, " ").trim();
+  // Enumeraciones (1) … (2) … o 1) … 2) …
+  const num = t.split(/(?:^|\s)\(?(\d{1,2})\)\s+/);
+  if (num.length >= 7) {
+    let out = num[0] ? num[0].replace(/[:.]\s*$/, ":") + "\n" : "";
+    for (let k = 1; k < num.length; k += 2) out += `${num[k]}. ${num[k + 1].replace(/[;.]\s*$/, "")}\n`;
+    return out.trim();
+  }
+  const sents = t.split(/(?<=[.])\s+(?=[A-ZÁÉÍÓÚÑ¿])/);
+  const lines = [];
+  for (const se of sents) {
+    const m = se.match(/^([^:]{6,140}):\s+(.+)$/);
+    if (m) {
+      const sep = m[2].includes("; ") ? "; " : ", ";
+      const items = splitTop(m[2].replace(/\.$/, ""), sep);
+      if (items.length >= 3) { lines.push(m[1] + ":"); items.forEach(it => { it = it.replace(/^(y|e|and)\s+/i, ""); lines.push("- " + it.charAt(0).toUpperCase() + it.slice(1)); }); continue; }
+    }
+    lines.push(se);
+  }
+  return lines.join("\n");
+}
 function renderFull(top, lang, q, results) {
   const T = L10N[lang], E = lang === "en", st = S.user.settings, style = st.style || "normal";
   const qtok = qTokens(q);
   S.session.topic = top; setSuggest(top, lang, null);
-  let body = top.type === "doc" ? bestSentences(bodyOf(top, lang), qtok, style === "detallado" ? 6 : 4) : bodyOf(top, lang);
-  if (style === "breve") body = top.type === "doc" ? bestSentences(bodyOf(top, lang), qtok, 2) : firstSents(body, 2);
-  let out = (style !== "breve" && Math.random() < 0.45) ? pick(OPEN[lang]) + "\n" : "";
-  out += `### ${headOf(top, lang)}\n${body}\n`;
-  if (style !== "breve") {
-    if (top.ev) out += `\n**${T.ev}:** ${top.ev}\n`;
-    if (top.q) out += `**${T.q}:** ${top.q}\n`;
+  const g = gist(top, lang);
+  let out = `### ${titleOf(top, lang)}
+`;
+  if (top.origin === "base") out += `_${top.n}${top.c ? " · §" + top.c : ""}_
+`;
+  if (top.type === "doc") {
+    out += bestSentences(bodyOf(top, lang), qtok, style === "breve" ? 2 : style === "detallado" ? 6 : 4) + "\n";
+  } else if (g) {
+    out += `**${E ? "In short" : "En corto"}:** ${g}\n`;
+    if (style !== "breve") out += `\n**${E ? "What it asks for" : "Lo que pide"}:**\n${bulletize(bodyOf(top, lang))}\n`;
+  } else {
+    out += (style === "breve" ? firstSents(bodyOf(top, lang), 2) : bulletize(bodyOf(top, lang))) + "\n";
   }
-  const rel = results.slice(1, 4).filter(r => r.s > results[0].s * 0.35);
-  if (style === "detallado") for (const r of rel.slice(0, 2)) out += `\n#### ${headOf(r.d, lang)}\n${r.d.type === "doc" ? bestSentences(bodyOf(r.d, lang), qtok, 2) : firstSents(bodyOf(r.d, lang), 2)}\n`;
-  else if (style === "normal" && rel.length) out += `\n**${T.rel}:** ` + rel.map(r => `${titleOf(r.d, lang)} (${label(r.d)})`).join(" · ") + "\n";
-  if (lang === "en" && top.origin === "base" && style !== "breve" && (top.ev || top.q)) out += "\n_Evidence and audit question are stored in Spanish._\n";
+  if (style !== "breve") {
+    if (top.ev) out += `\n**${E ? "How it is shown (evidence)" : "Cómo se demuestra"}:** ${top.ev}\n`;
+    if (top.q && style === "detallado") out += `**${E ? "What an auditor would ask" : "Lo que preguntaría un auditor"}:** ${top.q}\n`;
+  }
+  const rel = results.slice(1, 4).filter(r => r.s > results[0].s * 0.35 && r.d.id !== top.id);
+  if (style === "detallado") for (const r of rel.slice(0, 2)) out += `\n#### ${titleOf(r.d, lang)}${r.d.c ? " (§" + r.d.c + ")" : ""}\n${gist(r.d, lang) || firstSents(bodyOf(r.d, lang), 2)}\n`;
+  if (lang === "en" && top.origin === "base" && style !== "breve" && top.ev) out += "_(Evidence text is stored in Spanish.)_\n";
   const r1 = results[1];
   if (r1 && r1.d.id !== top.id && r1.s >= results[0].s * 0.9 && nwords(norm(q)) <= 5) {
-    out += `\n${E ? "Did you mean" : "¿O te referías a"} **${titleOf(r1.d, lang)}**?\n`;
+    out += `\n${E ? "Or did you mean" : "¿O te referías a"} **${titleOf(r1.d, lang)}**?\n`;
     S.session.suggest = [titleOf(r1.d, lang), ...S.session.suggest].slice(0, 4);
+  } else if (style === "normal" && rel.length) {
+    S.session.suggest = [...S.session.suggest.slice(0, 3), titleOf(rel[0].d, lang)];
   }
   return out + sourcesLine(results.slice(0, 3).filter(r => r.s >= results[0].s * 0.4), lang);
 }
@@ -514,7 +566,11 @@ function answerLocal(query, lang, intent) {
 
   const results = search(q, 8);
   sess.lastResults = results; sess.lastQuery = q;
-  if (!results.length || results[0].s < 2.5) return T.none;
+  if (!results.length || results[0].s < 2.5) {
+    const near = results.filter(r => r.s >= 1).slice(0, 3);
+    if (near.length) { sess.suggest = near.map(r => titleOf(r.d, lang)); return E ? "I don't have that exact topic. Did you mean one of these? (tap one below) If not, you can teach it to me in **Train**." : "No tengo ese tema exacto. ¿Te refieres a alguno de estos? (toca uno abajo). Si no, puedes enseñármelo en **Entrenar**."; }
+    return T.none;
+  }
   const qtok = qTokens(q);
 
   // Pregunta-respuesta entrenada (considera todas sus variantes)
@@ -562,8 +618,8 @@ function checklist(q, results, lang) {
   if (!pool.length) pool = allDocs().filter(d => d.q && d.n.includes("9001")).slice(0, 8);
   pool = [...new Map(pool.map(d => [d.id, d])).values()].slice(0, 10);
   let out = lang === "en" ? "### Audit checklist (draft)\n" : "### Lista de verificación de auditoría (borrador)\n";
-  out += lang === "en" ? "| # | Clause | Question | Expected evidence | Result |\n|---|---|---|---|---|\n" : "| # | Cláusula | Pregunta | Evidencia esperada | Resultado |\n|---|---|---|---|---|\n";
-  pool.forEach((d, i) => { out += `| ${i + 1} | ${d.c || "-"} ${titleOf(d, lang)} | ${d.q} | ${d.ev || "-"} | ☐ C ☐ NC ☐ OM |\n`; });
+  const E = lang === "en";
+  pool.forEach((d, i) => { out += `#### ${i + 1}. ${d.c ? "§" + d.c + " " : ""}${titleOf(d, lang)}\n**${E ? "Ask" : "Pregunta"}:** ${d.q}\n**${E ? "Look for" : "Evidencia a buscar"}:** ${d.ev || "-"}\n${E ? "Result" : "Resultado"}: ☐ C ☐ NC ☐ OM\n`; });
   out += lang === "en"
     ? "\nTip (ISO 19011): use open questions, define the sample, and record the evidence actually observed for each line."
     : "\nConsejo (ISO 19011): usa preguntas abiertas, define la muestra y registra la evidencia realmente observada en cada línea.";
@@ -615,7 +671,7 @@ async function answerNeural(query, lang, bubble) {
 /* ═════════════ Carga diferida de librerías ═════════════ */
 const loaded = {};
 function loadScript(url) {
-  return loaded[url] || (loaded[url] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = url; s.onload = res; s.onerror = () => { delete loaded[url]; rej(new Error("No se pudo cargar " + url)); }; document.head.appendChild(s); }));
+  return loaded[url] || (loaded[url] = new Promise((res, rej) => { const s = document.createElement("script"); s.src = url; s.onload = res; s.onerror = () => { delete loaded[url]; rej(new Error("No se encontró el componente " + url + ". Verifica que ese archivo esté subido en la página principal de tu repositorio de GitHub.")); }; document.head.appendChild(s); }));
 }
 
 /* ═════════════ Extracción de texto de archivos ═════════════ */

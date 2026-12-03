@@ -11,8 +11,9 @@ CONTENIDO DE LA CARPETA
   index.html, app.js, kb.js ........ la aplicación y su base de conocimiento inicial
   manifest.webmanifest, sw.js ...... instalación en pantalla de inicio y modo sin conexión
   icon-*.png ....................... íconos del lobo
-  lib/ ............................. lectores de PDF y Word, OCR (español e inglés) y motor neuronal
-  lib/LICENCIAS_TERCEROS.txt ....... licencias de las librerías de código abierto incluidas
+  pdf*.js, jszip, tesseract*, worker.min.js, *.traineddata.gz, web-llm.js ... lectores de PDF y Word, OCR y motor neuronal
+  LICENCIAS_TERCEROS.txt ........... licencias de las librerías de código abierto incluidas
+  Todos los archivos van sueltos en la página principal del repositorio (sin carpetas).
 
 1. PONERLA EN LÍNEA UNA SOLA VEZ (gratis, 10 minutos)
    El navegador del teléfono exige una dirección https para instalar la app y usar el cifrado.
@@ -20,7 +21,7 @@ CONTENIDO DE LA CARPETA
      a) Crea una cuenta en github.com y un repositorio PRIVADO o público llamado "lobo-q".
         (GitHub Pages en repositorio privado requiere plan de pago; si usas uno público,
         tus datos siguen protegidos porque se guardan cifrados solo en tu teléfono.)
-     b) Sube TODO el contenido de esta carpeta (incluida la carpeta lib) a la raíz del repositorio.
+     b) Sube TODOS los archivos de esta carpeta, sueltos, a la página principal del repositorio.
      c) Settings → Pages → Source: "Deploy from a branch" → rama main, carpeta /(root) → Save.
      d) En 1–2 minutos tendrás una dirección como https://TU_USUARIO.github.io/lobo-q/
    Alternativas equivalentes: Netlify Drop (arrastrar la carpeta en app.netlify.com/drop)
