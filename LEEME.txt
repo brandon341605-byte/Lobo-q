@@ -82,3 +82,12 @@ CONTENIDO DE LA CARPETA
    - El análisis documental es automatizado: sus hallazgos son potenciales y deben
      confirmarse con evidencia y juicio del auditor.
    - Solo conversa en español e inglés.
+
+8. EVALUACIÓN DE CALIDAD (lobo-evaluator v1.1)
+   Debajo de cada respuesta aparece el botón "Evaluar". Califica de 1 a 5 (la "calificación rápida"
+   llena los cinco criterios de un toque), marca errores, escribe tu corrección y si la verificaste.
+   Ajustes → Evaluación de calidad → panel con Resumen, Pendientes, Registros, Comparar y Datos.
+   Para que LOBO-Q aprenda tus correcciones: Pendientes → "Generar paquete de correcciones" y
+   luego Entrenar → Paquete → elige ese archivo. Nada se aprende sin que tú lo importes.
+   Las evaluaciones se guardan cifradas con tu PIN. Recomendado: en Datos, guarda una contraseña
+   de recuperación y exporta de vez en cuando el respaldo .loboeval (vuelve a exportarlo si cambias el PIN).

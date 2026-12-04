@@ -5,14 +5,16 @@
 "use strict";
 
 /* ═════════════ Identidad, licencia e integridad ═════════════ */
-const APP = { name: "LOBO-Q", ver: "1.2.1", fmt: 1 };
+const APP = { name: "LOBO-Q", ver: "1.2.3", fmt: 1 };
 const OWNER = "Brando de Jesús Villalobos Villalobos";
 const OWNER_SIG = "4b2c83e9fdbe9dfda2ca5f923fd8b04ea8f946a1da69709221c1e3cdbcece1cd";
 const LIC = "LQ-BJVV-" + OWNER_SIG.slice(0, 8).toUpperCase();
 const PBKDF2_ITER = 250000;
 const MODELS = {
-  "Qwen2.5-1.5B-Instruct-q4f16_1-MLC": "Qwen 2.5 · 1.5B (≈1 GB, mejor calidad)",
-  "Qwen2.5-0.5B-Instruct-q4f16_1-MLC": "Qwen 2.5 · 0.5B (≈400 MB, más ligero)"
+  "Qwen2.5-0.5B-Instruct-q4f32_1-MLC": "Qwen 2.5 · 0.5B estable (≈600 MB, recomendado en iPhone)",
+  "Qwen2.5-1.5B-Instruct-q4f32_1-MLC": "Qwen 2.5 · 1.5B estable (≈1.6 GB, solo teléfonos con mucha memoria)",
+  "Qwen2.5-1.5B-Instruct-q4f16_1-MLC": "Qwen 2.5 · 1.5B rápido (≈1 GB, mejor en Android/PC)",
+  "Qwen2.5-0.5B-Instruct-q4f16_1-MLC": "Qwen 2.5 · 0.5B rápido (≈400 MB)"
 };
 const CDN = {
   pdf: "pdf.min.js",
@@ -519,6 +521,61 @@ function renderFull(top, lang, q, results) {
   return out + sourcesLine(results.slice(0, 3).filter(r => r.s >= results[0].s * 0.4), lang);
 }
 
+/* Explicación de un documento completo del entrenamiento */
+const DOC_GENERIC = new Set(["guia", "archiv", "docume", "file", "pdf", "explic", "explai", "resume", "resumi", "summar", "trata", "dice", "says", "conten", "conteni", "about", "manual", "norma", "este", "ese"]);
+function findDocGroup(query) {
+  const groups = {};
+  for (const i of S.user.items) if (i.grp && i.active !== false && i.type === "doc") (groups[i.grp] ||= { grp: i.grp, src: i.src, n: i.n, items: [] }).items.push(i);
+  const list = Object.values(groups);
+  if (!list.length) return null;
+  const qt = new Set(qTokens(query).filter(t => !DOC_GENERIC.has(t)));
+  let best = null, bestScore = 0;
+  for (const g of list) {
+    const nt = new Set(qTokens(`${g.src.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " ")} ${g.n}`));
+    const sc = [...qt].filter(t => nt.has(t)).length;
+    if (sc > bestScore) { bestScore = sc; best = g; }
+  }
+  if (best) return best;
+  const r = search(query, 3).find(x => x.d.origin === "user" && x.d.type === "doc");
+  return r ? groups[r.d.grp] || null : (list.length === 1 ? list[0] : null);
+}
+function summarizeGroup(g, lang) {
+  const E = lang === "en";
+  const ch = g.items.slice().sort((a, b) => (a.page || 0) - (b.page || 0));
+  const pages = new Set(ch.map(c => c.page)).size;
+  const lines = ch.map(c => c.es).join("\n").split(/\n+/).map(l => l.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const cnt = {}; for (const l of lines) { const k = norm(l); cnt[k] = (cnt[k] || 0) + 1; }
+  const rep = l => cnt[norm(l)] >= 3 || /^(p[aá]gina|page)?\s*\d{1,3}$/i.test(l);
+  const heads = [], seen = new Set();
+  for (const l of lines) {
+    if (l.length < 4 || l.length > 90 || rep(l)) continue;
+    const isNum = /^(\d{1,2}(\.\d{1,2}){0,3}\.?|[IVX]{1,4}\.|[A-Z]\))\s+\S/.test(l);
+    const isUp = l === l.toUpperCase() && /[A-ZÁÉÍÓÚÑ]{4}/.test(l);
+    const k = norm(l);
+    if ((isNum || isUp) && !seen.has(k)) { seen.add(k); heads.push(l); }
+  }
+  const text = lines.filter(l => !rep(l)).join(" ");
+  const sents = text.split(/(?<=[.;:])\s+(?=[A-ZÁÉÍÓÚÑ¿])/).map(s => s.trim()).filter(s => s.length >= 50 && s.length <= 320);
+  const tf = {}; for (const s of sents) for (const t of new Set(tokens(s))) tf[t] = (tf[t] || 0) + 1;
+  const scored = sents.map((s, i) => { const tk = [...new Set(tokens(s))]; return { i, s, v: tk.reduce((a, t) => a + (tf[t] || 0), 0) / Math.sqrt(tk.length + 1) }; });
+  const picked = []; const used = new Set();
+  for (const x of scored.slice().sort((a, b) => b.v - a.v)) {
+    const k = norm(x.s).slice(0, 60); if (used.has(k)) continue; used.add(k); picked.push(x); if (picked.length >= 6) break;
+  }
+  picked.sort((a, b) => a.i - b.i);
+  const name = g.n && g.n !== "Documento" ? g.n : g.src;
+  let out = `### ${name}\n_${g.src} · ${pages} ${E ? "pages" : "páginas"} · ${ch.length} ${E ? "fragments" : "fragmentos"}_\n`;
+  if (picked.length) {
+    out += `**${E ? "What it is about" : "De qué trata"}:** ${picked[0].s}\n`;
+    if (picked.length > 1) out += `\n**${E ? "Main points" : "Puntos principales"}:**\n` + picked.slice(1).map(x => `- ${x.s}`).join("\n") + "\n";
+  }
+  if (heads.length) out += `\n**${E ? "Sections it contains" : "Secciones que contiene"}:**\n` + heads.slice(0, 12).map(h => `- ${h}`).join("\n") + "\n";
+  out += `\n${E ? "Ask me about any specific section for details." : "Pregúntame por cualquier sección específica para darte el detalle."}`;
+  S.session.topic = ch[0];
+  S.session.suggest = heads.filter(h => h.length < 60).slice(0, 3).map(h => (E ? "What does it say about: " : "¿Qué dice sobre: ") + h.replace(/^[\dIVX.)\s]+/, "").toLowerCase() + "?");
+  return out + `\n<<SRC>>📚 ${g.src} (${L10N[lang].mine})`;
+}
+
 function answerLocal(query, lang, intent) {
   const T = L10N[lang], E = lang === "en";
   const sess = S.session;
@@ -532,6 +589,10 @@ function answerLocal(query, lang, intent) {
   if (intent === "about") return E
     ? `I'm **LOBO-Q** v${APP.ver}, a local assistant for quality document analysis based on ISO standards. Personal license **${LIC}** for ${OWNER}.`
     : `Soy **LOBO-Q** v${APP.ver}, asistente local de análisis documental basado en normas ISO. Licencia personal **${LIC}** de ${OWNER}.`;
+  if (isDocExplain(query)) {
+    const g = findDocGroup(query);
+    if (g) return summarizeGroup(g, lang);
+  }
   if (intent === "analyzeHint") return E ? "Tap the 📎 button and choose the document (PDF, DOCX, TXT or a photo). I'll review its structure, ISO 9001 coverage and wording, and give you a findings matrix." : "Toca el botón 📎 y elige el documento (PDF, DOCX, TXT o una foto). Revisaré su estructura, cobertura ISO 9001 y redacción, y te entregaré una matriz de hallazgos.";
 
   // Contexto de la conversación (solo en memoria de esta sesión; nunca se guarda)
@@ -642,13 +703,28 @@ async function loadLLM(onProgress) {
   if (S.llm) return S.llm;
   if (!("gpu" in navigator)) throw new Error(S_TXT.noGPU);
   S.llmLoading = true;
+  try { localStorage.setItem("loboq_llm_busy", "1"); } catch {}
   try {
     const webllm = await import(absURL(CDN.webllm));
     S.llm = await webllm.CreateMLCEngine(S.user.settings.model, { initProgressCallback: p => onProgress && onProgress(p) });
+    try { localStorage.removeItem("loboq_llm_busy"); } catch {}
     return S.llm;
   } finally { S.llmLoading = false; }
 }
 const S_TXT = { noGPU: "Este navegador no tiene WebGPU. El motor neuronal requiere iOS 26+/Safari reciente o Chrome Android reciente. LOBO-Q sigue funcionando con el motor local." };
+/* Detecta texto incoherente del modelo (repeticiones o "palabras" imposibles) */
+function isDegenerate(t) {
+  const tail = t.slice(-260);
+  if (/([a-záéíóúñ]{2,10})\1{3,}/i.test(tail)) return true;
+  if (/[a-záéíóúñ]{28,}/i.test(tail)) return true;
+  const w = tail.split(/\s+/).filter(Boolean);
+  if (w.length > 30 && new Set(w).size / w.length < 0.3) return true;
+  return false;
+}
+function isDocExplain(q) {
+  const n = norm(q);
+  return /(explica|explicame|resume|resumen|resumir|de que trata|que dice|que contiene|explain|summar|what does .* say|what is .* about)/.test(n) && /(archivo|documento|guia|pdf|file|document|manual|norma|nom\b|nom-|procedimiento|instructivo|guide)/.test(n);
+}
 async function answerNeural(query, lang, bubble) {
   const results = search(query, 5);
   S.session.lastResults = results; S.session.lastQuery = query;
@@ -658,12 +734,19 @@ async function answerNeural(query, lang, bubble) {
   const hist = S.session.history.slice(-4);
   const messages = [{ role: "system", content: sys }, ...hist, { role: "user", content: `CONTEXTO:\n${ctx || "(sin coincidencias en la base)"}\n\nPREGUNTA: ${query}` }];
   let acc = "";
-  const stream = await S.llm.chat.completions.create({ messages, stream: true, temperature: 0.3, max_tokens: 700 });
+  try { localStorage.setItem("loboq_llm_busy", "1"); } catch {}
+  const stream = await S.llm.chat.completions.create({ messages, stream: true, temperature: 0.2, top_p: 0.85, repetition_penalty: 1.15, frequency_penalty: 0.4, presence_penalty: 0.2, max_tokens: 500 });
   for await (const ch of stream) {
     acc += ch.choices[0]?.delta?.content || "";
+    if (isDegenerate(acc)) {
+      try { S.llm.interruptGenerate(); } catch {}
+      try { localStorage.removeItem("loboq_llm_busy"); } catch {}
+      throw new Error("degenerate");
+    }
     bubble.innerHTML = md(acc);
     scrollMsgs();
   }
+  try { localStorage.removeItem("loboq_llm_busy"); } catch {}
   S.session.history.push({ role: "user", content: query }, { role: "assistant", content: acc });
   return acc + (results.length ? sourcesLine(results.slice(0, 3), lang) : "");
 }
@@ -884,6 +967,12 @@ let lockMode = "unlock";
 async function initLock() {
   paintWatermark();
   $("#ownerTag").textContent = `Uso personal exclusivo · ${OWNER} · ${LIC}`;
+  const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone;
+  if (!standalone && /iphone|ipad|android/i.test(navigator.userAgent) && !$("#installHint")) {
+    const h = document.createElement("div"); h.id = "installHint"; h.style.cssText = "max-width:320px;margin-top:14px;font-size:12px;color:#8b9bb0";
+    h.textContent = "Consejo: abre LOBO-Q desde el ícono instalado (Safari → Compartir → Agregar a inicio, o Chrome → Instalar app), no desde el navegador interno de otras apps.";
+    $("#lockForm").after(h);
+  }
   if (!window.crypto || !crypto.subtle) { $("#lockMsg").textContent = "Abre LOBO-Q desde una dirección https (o instalada en pantalla de inicio). El cifrado no está disponible en este contexto."; $("#lockBtn").disabled = true; return; }
   if (!(await integrityOK())) { document.body.innerHTML = `<div style="padding:40px;text-align:center;color:#f2716b;font-family:sans-serif"><h2>Copia no autorizada</h2><p>La firma de propietario de LOBO-Q fue alterada. Esta aplicación es de uso personal exclusivo de su titular.</p></div>`; return; }
   S.meta = await DB.get("meta");
@@ -944,7 +1033,11 @@ function enterApp() {
   if (!$("#msgs").children.length) addMsg("bot", greetText("es"));
   backupReminder();
   showView("vChat");
-  if (S.user.settings.engine === "neural" && "gpu" in navigator && !S.llm) loadLLM().then(updateBadge).catch(() => {});
+  let crashed = false; try { crashed = localStorage.getItem("loboq_llm_busy") === "1"; localStorage.removeItem("loboq_llm_busy"); } catch {}
+  if (crashed && S.user.settings.engine === "neural") {
+    S.user.settings.engine = "local"; saveVault(); updateBadge();
+    addMsg("bot", "⚠️ La última vez la app se cerró mientras usaba el **motor neuronal**; probablemente el teléfono se quedó sin memoria. Lo desactivé y volví al motor **local**. Si quieres reintentarlo, en Ajustes elige el modelo ligero de 0.5B.");
+  } else if (S.user.settings.engine === "neural" && "gpu" in navigator && !S.llm) loadLLM().then(updateBadge).catch(() => {});
 }
 function backupReminder() {
   const days = (Date.now() - (S.user.lastBackup || 0)) / 86400000;
@@ -991,7 +1084,7 @@ async function send(text) {
   const intent = intentOf(text);
   try {
     let out;
-    const useNeural = S.user.settings.engine === "neural" && S.llm && !["greet", "thanks", "about", "help", "analyzeHint", "checklist", "ncwrite", "howareyou", "bye", "creator", "learn"].includes(intent);
+    const useNeural = S.user.settings.engine === "neural" && S.llm && !["greet", "thanks", "about", "help", "analyzeHint", "checklist", "ncwrite", "howareyou", "bye", "creator", "learn"].includes(intent) && !isDocExplain(text);
     if (useNeural) out = await answerNeural(text, lang, bub);
     else out = answerLocal(text, lang, intent);
     setBub(bub, out);
@@ -1006,6 +1099,12 @@ async function send(text) {
       bub.appendChild(box);
     }
   } catch (err) {
+    if (err.message === "degenerate") {
+      S.degenerateCount = (S.degenerateCount || 0) + 1;
+      let note = lang === "en" ? "The neural engine produced garbled text, so I'm showing the local engine's answer." : "El motor neuronal empezó a generar texto incoherente, así que te muestro la respuesta del motor local.";
+      if (S.degenerateCount >= 2) { S.user.settings.engine = "local"; saveVault(); updateBadge(); note += lang === "en" ? " It happened twice, so I switched to **Local**." : " Pasó dos veces, así que cambié a motor **Local**. Puedes probar el modelo \"0.5B estable\" en Ajustes."; }
+      setBub(bub, answerLocal(text, lang, intent) + `\n\n_⚠️ ${note}_`);
+    } else
     setBub(bub, answerLocal(text, lang, intent) + `\n\n_(${lang === "en" ? "Neural engine failed; local answer shown" : "El motor neuronal falló; se muestra respuesta local"}: ${esc(err.message)})_`);
   }
   scrollMsgs();
