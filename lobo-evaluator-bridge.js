@@ -1,5 +1,5 @@
 /*!
- * lobo-evaluator-bridge.js · v1.1.0
+ * lobo-evaluator-bridge.js · v1.1.1
  * Puente OPCIONAL entre LOBO-Q y lobo-evaluator.js, sin modificar app.js.
  * - Agrega un botón "Evaluar" a cada respuesta terminada del chat.
  * - Agrega la tarjeta "Evaluación de calidad" en Ajustes para abrir el panel.
@@ -52,6 +52,8 @@
     return cachedVersion;
   }
   function engineInfo(bub) {
+    // Respuestas de módulos externos (p. ej. lobo-ia.js) declaran su motor y modelo reales.
+    if (bub.dataset && bub.dataset.levEngine) return { engine: bub.dataset.levEngine, engineModel: bub.dataset.levModel || "" };
     const st = window.__LOBOQ && window.__LOBOQ.state;
     const badge = ($("#engineBadge") || {}).textContent || "";
     let engine = /NEURONAL/i.test(badge) ? "neural" : "local";
@@ -85,7 +87,7 @@
     while (prev && !prev.classList.contains("me")) prev = prev.previousElementSibling;
     const question = prev ? ($(".bub", prev) || prev).textContent.trim() : "";
     const clone = bub.cloneNode(true);
-    clone.querySelectorAll(".acts,.sugg,.src,button").forEach(n => n.remove());
+    clone.querySelectorAll(".acts,.sugg,.src,button,.ia-tag,.ia-run").forEach(n => n.remove());
     const answer = toText(clone).replace(/\n{3,}/g, "\n\n").trim();
     const srcEl = $(".src", bub);
     const sources = srcEl ? srcEl.textContent.replace(/^📚\s*/, "").split(" · ").map(s => s.trim()).filter(Boolean) : [];

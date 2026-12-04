@@ -1,0 +1,28 @@
+LOBO-Q · IA en el teléfono (lobo-ia.js v1.0.0)
+
+QUÉ HACE
+- Lobo responde con un modelo de lenguaje que corre dentro de la app (CPU/WebAssembly, también en iPhone sin WebGPU).
+- Usa como fuente tus normas, tu entrenamiento y tus documentos; cita [1], [2]… y avisa cuando algo no está en la base.
+- Recuerda la conversación mientras la app está desbloqueada ("¿y quién la hace?", "dame un ejemplo"). No la guarda ni aprende de ella; al bloquear se borra.
+- Adjunta un documento en el chat (📎). Aparecen dos botones nuevos:
+  · "Analizar con IA": dictamen narrativo (de qué trata, fortalezas, debilidades, recomendaciones). Si el documento es largo lo lee por partes.
+  · "Conversar sobre este documento": luego le haces preguntas libres sobre ese archivo.
+- Sus respuestas llevan la etiqueta "IA en el teléfono" y el evaluador las registra con su motor y modelo reales.
+
+INSTALAR (GitHub, en la raíz del repositorio, sin carpetas)
+1. Sube y reemplaza: index.html, sw.js, lobo-evaluator-bridge.js, lobo-pocketpal.js
+2. Sube los nuevos: lobo-ia.js, wllama.js, wllama.wasm, wllama-compat.wasm, LICENCIA_wllama.txt
+   (los .wasm pesan 11 y 17 MB; GitHub los acepta desde la web).
+3. Espera 1–2 minutos, abre LOBO-Q y ciérrala/ábrela dos veces para que tome la versión nueva.
+4. Ajustes → "IA en el teléfono" → elige modelo → "Descargar y activar" (con Wi-Fi; solo la primera vez).
+
+QUÉ MODELO ELEGIR
+- iPhone (cualquiera reciente): Qwen 2.5 0.5B. Es rápido y ligero.
+- iPhone 15 Pro o más nuevo, o Android con 8 GB: prueba Qwen 2.5 1.5B; su español es claramente mejor.
+- Si la app se cierra sola al cargar, LOBO-Q lo detecta, apaga la respuesta automática y te avisa. Usa un modelo más pequeño o "Memoria corta (2K)".
+
+LÍMITES
+- La velocidad depende del teléfono: en CPU con 1 hilo, espera unos segundos antes de que empiece a escribir y luego una velocidad de lectura lenta-media.
+- Un modelo pequeño puede equivocarse. Por eso se muestran las fuentes y la respuesta de la base queda a un toque ("Ver respuesta de la base").
+- PDF escaneados: para conversar sobre ellos usa primero "Entrenar con este documento" (OCR).
+- Privacidad: lo único que sale a internet es la descarga del modelo desde Hugging Face. Preguntas, documentos y respuestas no salen del teléfono.
